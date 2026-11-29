@@ -2,12 +2,14 @@ set :conditionally_migrate, true
 
 namespace :deploy do
   namespace :symlink do
+    # Link linked_files and linked_dirs with one command
     Rake::Task["deploy:symlink:linked_files"].clear_actions
     task :linked_files do
-      next unless any? :linked_files
+      next unless any?(:linked_files) || any?(:linked_dirs)
       on release_roles :all do
-        link_cmd = "mkdir -p #{linked_file_dirs(release_path).join(' ')}\n"
-        link_cmd << fetch(:linked_files).map { |file|
+        link_cmd = "set -e\nmkdir -p #{(linked_file_dirs(release_path) + linked_dir_parents(release_path)).join(' ')}\n"
+        link_cmd << "cd #{release_path} && rm -rf #{fetch(:linked_dirs).join(' ')}\n" if any? :linked_dirs
+        link_cmd << (fetch(:linked_files) + fetch(:linked_dirs)).map { |file|
           source_file = shared_path.join(file).to_s.ljust(40, ' ')
           "ln -sf #{source_file} #{release_path.join(file)}"
         }.join("\n")
@@ -16,18 +18,6 @@ namespace :deploy do
     end
 
     Rake::Task["deploy:symlink:linked_dirs"].clear_actions
-    task :linked_dirs do
-      next unless any? :linked_dirs
-      on release_roles :all do
-        link_cmd = "mkdir -p #{linked_dir_parents(release_path).join(' ')}\n"
-        link_cmd << "cd #{release_path} && rm -rf #{fetch(:linked_dirs).join(' ')}\n"
-        link_cmd << fetch(:linked_dirs).map { |dir_name|
-          source_dir = shared_path.join(dir_name).to_s.ljust(40, ' ')
-          "ln -sf #{source_dir} #{release_path.join(dir_name)}"
-        }.join("\n")
-        execute(link_cmd.tap { |s| puts s })
-      end
-    end
   end
 
   namespace :assets do
@@ -52,6 +42,34 @@ namespace :deploy do
           log "[deploy:assets:precompile] Skip `deploy:assets:precompile` (assets not changed)"
         end
       }
+    end
+  end
+
+  namespace :check do
+    # Create shared, releases and linked dirs (deploy:check:linked_dirs and
+    # deploy:check:make_linked_dirs) with one `mkdir -p` command
+    Rake::Task["deploy:check:directories"].clear_actions
+    task :directories do
+      on release_roles :all do
+        dirs = [shared_path, releases_path]
+        dirs += linked_dirs(shared_path) if any? :linked_dirs
+        dirs += linked_file_dirs(shared_path) if any? :linked_files
+        execute :mkdir, "-p", *dirs
+      end
+    end
+    Rake::Task["deploy:check:linked_dirs"].clear_actions
+    Rake::Task["deploy:check:make_linked_dirs"].clear_actions
+
+    # Check all linked files exist with one command printing the missing ones
+    Rake::Task["deploy:check:linked_files"].clear_actions
+    task :linked_files do
+      next unless any? :linked_files
+      on release_roles :all do |host|
+        missing = capture("for f in #{linked_files(shared_path).join(' ')}; do [ -f $f ] || echo $f; done").split
+        next if missing.empty?
+        missing.each { |file| error t(:linked_file_does_not_exist, file: file, host: host) }
+        exit 1
+      end
     end
   end
 end
