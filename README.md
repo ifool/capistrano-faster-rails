@@ -8,11 +8,15 @@
 
 Capistrano runs each command separately on their own SSH session and it takes too long to deploy an application, copy `linked_files` and `linked_dirs` on deployed servers with one command will speedup deploying process.
 
-3. Skip `bundle install` if Gemfile isn't changed.
+3. Run `deploy:check` with two commands on deployed servers.
+
+Creating the shared, releases and linked directories is done with one `mkdir -p` command (instead of three) and checking `linked_files` exist with one command (instead of one `test` per file).
+
+4. Skip `bundle install` if Gemfile isn't changed.
 
 `bundle install` takes a few seconds even if Gemfile isn't changed, there is no need to execute `bundle install` if it isn't changed.
 
-4. Skip `rake assets:precompile` and `yarn:install` if asset files aren't chagned.
+5. Skip `rake assets:precompile` and `yarn:install` if asset files aren't chagned.
 
 `rake assets:precompile` and `yarn:install` is really slow if your Rails project has plenty of assets to precompile, even if they are not changed. There is no need to execute these commands if asset files not chagned.
 
